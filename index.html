@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Практикум Analytics</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet"/>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:'DM Sans',sans-serif;background:#fff;color:#1a1d2e;}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;}
+input[type=date]::-webkit-calendar-picker-indicator{opacity:0.5;cursor:pointer;}
+::-webkit-scrollbar{height:4px;width:4px;}
+::-webkit-scrollbar-track{background:#f1f3f7;}
+::-webkit-scrollbar-thumb{background:#c4b5fd;border-radius:2px;}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect}=React;
+const STORAGE_KEY="praktikum_launches_v3";
+const C={bg:"#ffffff",surface:"#f8f9fb",surfaceAlt:"#f1f3f7",border:"#e4e7ee",borderLight:"#eef0f5",text:"#1a1d2e",textSub:"#6b7280",textMuted:"#9ca3af",accent:"#6d28d9",accentLight:"#ede9fe",accentMid:"#8b5cf6",green:"#059669",greenLight:"#d1fae5",red:"#dc2626",redLight:"#fee2e2",orange:"#d97706",blue:"#2563eb",blueLight:"#dbeafe"};
+
+const defaultLaunch=(name="")=>({id:Date.now(),name,date:"",adSpend:"",teamCost:"",visitors:"",liveViewers:"",mainSales:"",totalSalesAmount:"",actualAmount:"",upsellAmount:"",sheetsUrl:"",sheetName:""});
+
+const calc=(l)=>{
+  const v=(a,b)=>b>0?((a/b)*100).toFixed(1):"—";
+  const visitors=+l.visitors||0,live=+l.liveViewers||0,main=+l.mainSales||0;
+  const totalSalesAmount=+l.totalSalesAmount||0,actualAmount=+l.actualAmount||0;
+  const upsell=+l.upsellAmount||0,totalWithUpsell=totalSalesAmount+upsell;
+  const topUp=totalSalesAmount>0?totalSalesAmount-actualAmount:0;
+  const factualIncome=actualAmount+upsell;
+  const adSpend=+l.adSpend||0,teamCost=+l.teamCost||0,totalCost=adSpend+teamCost;
+  const netIncome=factualIncome-totalCost;
+  const roas=adSpend>0?(totalWithUpsell/adSpend).toFixed(2):"—";
+  return{c1:v(live,visitors),c4:v(main,visitors),c5:v(main,live),roas,adSpend,teamCost,totalCost,visitors,live,main,upsell,totalSalesAmount,totalWithUpsell,actualAmount,topUp,factualIncome,netIncome};
+};
+
+const fmtN=(n)=>n==="—"?"—":typeof n==="number"?n.toLocaleString("uk-UA"):n;
+const diffColor=(a,b,h=true)=>{if(a==="—"||b==="—")return C.textMuted;const da=parseFloat(a),db=parseFloat(b);if(da===db)return C.textMuted;return(da>db)===h?C.green:C.red;};
+
+function DiffBadge({val,base,higherIsBetter=true,suffix=""}){
+  if(val==="—"||base==="—")return React.createElement("span",{style:{color:C.textMuted}},"—");
+  const dv=parseFloat(val),db=parseFloat(base),diff=dv-db;
+  if(diff===0)return React.createElement("span",{style:{color:C.textMuted}},"0"+suffix);
+  const color=(diff>0)===higherIsBetter?C.green:C.red;
+  const bg=(diff>0)===higherIsBetter?C.greenLight:C.redLight;
+  return React.createElement("span",{style:{color,background:bg,borderRadius:5,padding:"2px 7px",fontSize:12,fontWeight:700}},(diff>0?"+":"")+diff.toFixed(val.toString().includes(".")?1:0)+suffix);
+}
+
+const LABEL_STYLE={fontSize:11,letterSpacing:"0.07em",textTransform:"uppercase",color:C.textSub,marginBottom:5,display:"block",fontWeight:600};
+const INPUT_STYLE={background:C.bg,border:`1px solid ${C.border}`,borderRadius:8,color:C.text,padding:"9px 12px",fontSize:14,width:"100%",outline:"none",fontFamily:"inherit",transition:"border 0.2s, box-shadow 0.2s",boxSizing:"border-box"};
+
+function Field({label,value,onChange,prefix,type="number"}){
+  const [focused,setFocused]=useState(false);
+  return React.createElement("div",{style:{marginBottom:14}},
+    React.createElement("label",{style:LABEL_STYLE},label),
+    React.createElement("div",{style:{position:"relative"}},
+      prefix&&React.createElement("span",{style:{position:"absolute",left:11,top:"50%",transform:"translateY(-50%)",color:C.textSub,fontSize:13,fontWeight:600,pointerEvents:"none"}},prefix),
+      React.createElement("input",{type,value,onChange:e=>onChange(e.target.value),
+        style:{...INPUT_STYLE,paddingLeft:prefix?32:12,border:focused?`1.5px solid ${C.accent}`:`1px solid ${C.border}`,boxShadow:focused?`0 0 0 3px ${C.accentLight}`:"none"},
+        onFocus:()=>setFocused(true),onBlur:()=>setFocused(false)})
+    )
+  );
+}
+
+function StatCard({label,value,sub,color=C.accent,bg,big=false}){
+  return React.createElement("div",{style:{background:bg||C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"16px 20px",flex:1,minWidth:130}},
+    React.createElement("div",{style:{fontSize:11,letterSpacing:"0.07em",textTransform:"uppercase",color:C.textSub,marginBottom:6,fontWeight:600}},label),
+    React.createElement("div",{style:{fontSize:big?26:20,fontWeight:800,color,lineHeight:1,fontFamily:"'Space Mono',monospace"}},value),
+    sub&&React.createElement("div",{style:{fontSize:11,color:C.textMuted,marginTop:5}},sub)
+  );
+}
+
+function FunnelBar({label,pct,color=C.accent}){
+  const p=parseFloat(pct),width=isNaN(p)?0:Math.min(p,100);
+  return React.createElement("div",{style:{marginBottom:14}},
+    React.createElement("div",{style:{display:"flex",justifyContent:"space-between",fontSize:13,color:C.textSub,marginBottom:5}},
+      React.createElement("span",{style:{fontWeight:500}},label),
+      React.createElement("span",{style:{fontFamily:"'Space Mono',monospace",color,fontWeight:700}},pct==="—"?"—":pct+"%")
+    ),
+    React.createElement("div",{style:{height:7,background:C.surfaceAlt,borderRadius:4,overflow:"hidden",border:`1px solid ${C.borderLight}`}},
+      React.createElement("div",{style:{height:"100%",width:`${width}%`,background:color===C.blue?`linear-gradient(90deg,${C.blue},#60a5fa)`:`linear-gradient(90deg,${C.accent},${C.accentMid})`,borderRadius:4,transition:"width 0.5s ease"}})
+    )
+  );
+}
+
+function LaunchForm({launch,onChange}){
+  const up=(field)=>(val)=>onChange({...launch,[field]:val});
+  const topUp=(+launch.totalSalesAmount||0)-(+launch.actualAmount||0);
+  const [syncing,setSyncing]=useState(false);
+  const [syncStatus,setSyncStatus]=useState(null);
+
+  const syncFromSheets=async()=>{
+    if(!launch.sheetsUrl||!launch.sheetName){setSyncStatus("error");return;}
+    setSyncing(true);setSyncStatus(null);
+    try{
+      const target=`${launch.sheetsUrl.trim()}?sheet=${encodeURIComponent(launch.sheetName.trim())}`;
+      const proxy=`https://corsproxy.io/?${encodeURIComponent(target)}`;
+      const res=await fetch(proxy);
+      const text=await res.text();
+      const data=JSON.parse(text);
+      if(data.error)throw new Error(data.error);
+      onChange({...launch,totalSalesAmount:String(data.totalSalesAmount??launch.totalSalesAmount),actualAmount:String(data.actualAmount??launch.actualAmount)});
+      setSyncStatus("ok");
+    }catch(e){setSyncStatus("error");}
+    finally{setSyncing(false);}
+  };
+
+  return React.createElement("div",null,
+    // Google Sheets block
+    React.createElement("div",{style:{background:launch.sheetsUrl?"#f0fdf4":C.surfaceAlt,border:`1px solid ${launch.sheetsUrl?"#bbf7d0":C.border}`,borderRadius:10,padding:"14px 16px",marginBottom:18}},
+      React.createElement("div",{style:{fontSize:11,letterSpacing:"0.07em",textTransform:"uppercase",color:C.textSub,fontWeight:700,marginBottom:10}},"🔗 Google Sheets"),
+      React.createElement("div",{style:{marginBottom:10}},
+        React.createElement("label",{style:LABEL_STYLE},"URL скрипта (Apps Script)"),
+        React.createElement("input",{type:"text",value:launch.sheetsUrl,onChange:e=>up("sheetsUrl")(e.target.value),placeholder:"https://script.google.com/macros/s/...",style:{...INPUT_STYLE,fontSize:12}})
+      ),
+      React.createElement("div",{style:{marginBottom:12}},
+        React.createElement("label",{style:LABEL_STYLE},"Назва вкладки"),
+        React.createElement("input",{type:"text",value:launch.sheetName,onChange:e=>up("sheetName")(e.target.value),placeholder:"Практикум №1",style:{...INPUT_STYLE,fontSize:13}})
+      ),
+      React.createElement("div",{style:{display:"flex",alignItems:"center",gap:10}},
+        React.createElement("button",{onClick:syncFromSheets,disabled:syncing||!launch.sheetsUrl||!launch.sheetName,
+          style:{background:launch.sheetsUrl&&launch.sheetName?C.accent:C.surfaceAlt,color:launch.sheetsUrl&&launch.sheetName?"#fff":C.textMuted,border:"none",borderRadius:8,padding:"8px 16px",fontSize:13,fontWeight:700,cursor:launch.sheetsUrl&&launch.sheetName?"pointer":"default",fontFamily:"inherit"}},
+          syncing?"⏳ Синхронізація...":"↻ Синхронізувати"),
+        syncStatus==="ok"&&React.createElement("span",{style:{fontSize:12,color:C.green,fontWeight:600}},"✓ Дані оновлено!"),
+        syncStatus==="error"&&React.createElement("span",{style:{fontSize:12,color:C.red,fontWeight:600}},"✗ Помилка. Перевір URL і назву вкладки")
+      )
+    ),
+    // Fields
+    React.createElement("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"0 16px"}},
+      React.createElement("div",{style:{gridColumn:"1/-1"}},React.createElement(Field,{label:"Дата практикума",value:launch.date,onChange:up("date"),type:"date"})),
+      React.createElement(Field,{label:"Реклама (грн)",value:launch.adSpend,onChange:up("adSpend"),prefix:"₴"}),
+      React.createElement(Field,{label:"Затраты на команду (грн)",value:launch.teamCost,onChange:up("teamCost"),prefix:"₴"}),
+      React.createElement(Field,{label:"Пришло на практикум",value:launch.visitors,onChange:up("visitors")}),
+      React.createElement(Field,{label:"Пришло на эфиры",value:launch.liveViewers,onChange:up("liveViewers")}),
+      React.createElement(Field,{label:"Купили основной курс",value:launch.mainSales,onChange:up("mainSales")}),
+      React.createElement(Field,{label:"Общая сумма продаж (грн)",value:launch.totalSalesAmount,onChange:up("totalSalesAmount"),prefix:"₴"}),
+      React.createElement(Field,{label:"Фактическая сумма (грн)",value:launch.actualAmount,onChange:up("actualAmount"),prefix:"₴"}),
+      React.createElement("div",{style:{gridColumn:"1/-1",marginBottom:14}},
+        React.createElement("label",{style:LABEL_STYLE},"На доплату (грн)"),
+        React.createElement("div",{style:{background:topUp>0?"#fff7ed":C.surface,border:`1px solid ${topUp>0?"#fed7aa":C.border}`,borderRadius:8,padding:"9px 12px",fontSize:14,fontWeight:700,color:topUp>0?C.orange:C.textMuted,fontFamily:"'Space Mono',monospace"}},topUp>0?`₴${fmtN(topUp)}`:"—")
+      ),
+      React.createElement("div",{style:{gridColumn:"1/-1"}},React.createElement(Field,{label:"Допы — общая сумма (грн)",value:launch.upsellAmount,onChange:up("upsellAmount"),prefix:"₴"}))
+    )
+  );
+}
+
+function LaunchStats({c}){
+  const roasColor=c.roas==="—"?C.textMuted:parseFloat(c.roas)>=1?C.green:C.red;
+  const roasBg=c.roas==="—"?C.surface:parseFloat(c.roas)>=1?C.greenLight:C.redLight;
+  const netColor=c.netIncome>=0?C.green:C.red,netBg=c.netIncome>=0?C.greenLight:C.redLight;
+  return React.createElement("div",null,
+    React.createElement("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}},
+      React.createElement(StatCard,{label:"Загальна сума продажів",value:`₴${fmtN(c.totalWithUpsell)}`,sub:c.upsell>0?`курс ₴${fmtN(c.totalSalesAmount)} + допи ₴${fmtN(c.upsell)}`:null,color:C.accentMid,big:true}),
+      React.createElement(StatCard,{label:"ROAS (реклама)",value:c.roas==="—"?"—":`×${c.roas}`,color:roasColor,bg:roasBg,sub:c.adSpend>0?`реклама ₴${fmtN(c.adSpend)}`:null,big:true})
+    ),
+    React.createElement("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10,marginBottom:10}},
+      React.createElement(StatCard,{label:"Продаж",value:c.main,color:C.accent}),
+      React.createElement(StatCard,{label:"Фактичний дохід",value:`₴${fmtN(c.factualIncome)}`,sub:c.topUp>0?`на доплату ₴${fmtN(c.topUp)}`:null,color:C.blue,bg:C.blueLight}),
+      React.createElement(StatCard,{label:"Чистий дохід",value:`₴${fmtN(c.netIncome)}`,sub:c.totalCost>0?`затрати ₴${fmtN(c.totalCost)}`:null,color:netColor,bg:netBg})
+    ),
+    React.createElement("div",{style:{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"20px 22px"}},
+      React.createElement("div",{style:{fontSize:11,letterSpacing:"0.07em",textTransform:"uppercase",color:C.textSub,marginBottom:18,fontWeight:700}},"Воронка"),
+      React.createElement("div",{style:{fontSize:11,color:C.textMuted,textTransform:"uppercase",letterSpacing:"0.06em",fontWeight:600,marginBottom:10}},"Основна воронка"),
+      React.createElement(FunnelBar,{label:`Участники → Эфиры (${fmtN(c.visitors)} → ${fmtN(c.live)})`,pct:c.c1}),
+      React.createElement("div",{style:{borderTop:`1px solid ${C.border}`,margin:"16px 0 14px"}}),
+      React.createElement("div",{style:{fontSize:11,color:C.textMuted,textTransform:"uppercase",letterSpacing:"0.06em",fontWeight:600,marginBottom:10}},"Загальні конверсії"),
+      React.createElement(FunnelBar,{label:`Загальна конверсія з учасників (${fmtN(c.visitors)} → ${fmtN(c.main)})`,pct:c.c4,color:C.blue}),
+      React.createElement(FunnelBar,{label:`Загальна конверсія з ефірів (${fmtN(c.live)} → ${fmtN(c.main)})`,pct:c.c5,color:C.blue})
+    )
+  );
+}
+
+function CompareView({launches}){
+  const [aId,setAId]=useState(launches[0]?.id??null);
+  const [bId,setBId]=useState(launches[1]?.id??null);
+  useEffect(()=>{if(!launches.find(l=>l.id===aId))setAId(launches[0]?.id??null);if(!launches.find(l=>l.id===bId))setBId(launches[1]?.id??null);},[launches]);
+  if(launches.length<2)return React.createElement("div",{style:{color:C.textMuted,padding:48,textAlign:"center",fontSize:14}},"Додай мінімум 2 практикуми для порівняння");
+  const la=launches.find(l=>l.id===aId),lb=launches.find(l=>l.id===bId);
+  const ca=la?calc(la):null,cb=lb?calc(lb):null;
+  const rows=[
+    {label:"Дата",custom:(a,b)=>[a.date||"—",b.date||"—",null]},
+    {label:"Учасників",key:"visitors",fmt:v=>fmtN(v)},
+    {label:"На ефірах",key:"live",fmt:v=>fmtN(v)},
+    {label:"Продаж",key:"main",fmt:v=>fmtN(v)},
+    {label:"Загальна сума продажів",key:"totalWithUpsell",fmt:v=>`₴${fmtN(v)}`},
+    {label:"Продаж допів (сума)",key:"upsell",fmt:v=>`₴${fmtN(v)}`},
+    {label:"Фактичний дохід",key:"factualIncome",fmt:v=>`₴${fmtN(v)}`},
+    {label:"Чистий дохід",key:"netIncome",fmt:v=>`₴${fmtN(v)}`},
+    {label:"Конв. учасники → ефіри",key:"c1",fmt:v=>v+"%",suffix:"%"},
+    {label:"Загальна конв. з учасників",key:"c4",fmt:v=>v+"%",suffix:"%"},
+    {label:"Загальна конв. з ефірів",key:"c5",fmt:v=>v+"%",suffix:"%"},
+    {label:"ROAS (реклама)",key:"roas",fmt:v=>v==="—"?"—":`×${v}`,suffix:""},
+  ];
+  const sel={background:C.bg,border:`1px solid ${C.border}`,borderRadius:8,color:C.text,padding:"7px 12px",fontSize:13,fontFamily:"inherit",cursor:"pointer",outline:"none"};
+  return React.createElement("div",null,
+    React.createElement("div",{style:{display:"flex",gap:16,marginBottom:24,alignItems:"flex-end",flexWrap:"wrap"}},
+      React.createElement("div",null,React.createElement("label",{style:LABEL_STYLE},"Практикум A"),React.createElement("select",{style:sel,value:aId??"",onChange:e=>setAId(+e.target.value)},launches.map(l=>React.createElement("option",{key:l.id,value:l.id},l.name)))),
+      React.createElement("div",{style:{color:C.textMuted,fontSize:18,paddingBottom:8}},"vs"),
+      React.createElement("div",null,React.createElement("label",{style:LABEL_STYLE},"Практикум B"),React.createElement("select",{style:sel,value:bId??"",onChange:e=>setBId(+e.target.value)},launches.map(l=>React.createElement("option",{key:l.id,value:l.id},l.name))))
+    ),
+    ca&&cb&&React.createElement("div",{style:{background:C.bg,border:`1px solid ${C.border}`,borderRadius:12,overflow:"hidden"}},
+      React.createElement("div",{style:{display:"grid",gridTemplateColumns:"1.6fr 1fr 1fr 1fr",background:C.surface,borderBottom:`1px solid ${C.border}`}},
+        ["Показатель",la.name,lb.name,"Разница"].map((h,i)=>React.createElement("div",{key:i,style:{padding:"12px 16px",fontSize:11,letterSpacing:"0.07em",textTransform:"uppercase",color:C.textSub,fontWeight:700}},h))
+      ),
+      rows.map((r,i)=>{
+        let va,vb,diffEl;
+        if(r.custom){[va,vb,diffEl]=r.custom(la,lb);}
+        else{va=ca[r.key];vb=cb[r.key];diffEl=React.createElement(DiffBadge,{val:va,base:vb,suffix:r.suffix||"",higherIsBetter:r.higherIsBetter!==false});}
+        const colorA=r.custom?C.text:diffColor(va,vb,r.higherIsBetter!==false);
+        const colorB=r.custom?C.text:diffColor(vb,va,r.higherIsBetter!==false);
+        const fmtVal=(v)=>r.fmt?(v==="—"?"—":r.fmt(v)):v;
+        return React.createElement("div",{key:i,style:{display:"grid",gridTemplateColumns:"1.6fr 1fr 1fr 1fr",borderBottom:`1px solid ${C.borderLight}`,background:i%2===0?C.bg:C.surface}},
+          React.createElement("div",{style:{padding:"11px 16px",fontSize:13,color:C.textSub}},r.label),
+          React.createElement("div",{style:{padding:"11px 16px",fontSize:13,color:colorA,fontFamily:"'Space Mono',monospace",fontWeight:600}},fmtVal(va)),
+          React.createElement("div",{style:{padding:"11px 16px",fontSize:13,color:colorB,fontFamily:"'Space Mono',monospace",fontWeight:600}},fmtVal(vb)),
+          React.createElement("div",{style:{padding:"11px 16px",fontSize:13}},diffEl)
+        );
+      })
+    )
+  );
+}
+
+function OverallView({launches}){
+  if(!launches.length)return React.createElement("div",{style:{color:C.textMuted,padding:48,textAlign:"center"}},"Немає даних");
+  const all=launches.map(l=>({...l,...calc(l)}));
+  const sumTotal=all.reduce((s,l)=>s+l.totalWithUpsell,0);
+  const sumFactual=all.reduce((s,l)=>s+l.factualIncome,0);
+  const sumNet=all.reduce((s,l)=>s+l.netIncome,0);
+  const sumSales=all.reduce((s,l)=>s+l.main,0);
+  const sumAd=all.reduce((s,l)=>s+l.adSpend,0);
+  const sumUpsell=all.reduce((s,l)=>s+l.upsell,0);
+  const overallRoas=sumAd>0?(sumTotal/sumAd).toFixed(2):"—";
+  const cols="1.4fr 0.8fr 0.6fr 1fr 1fr 1fr 0.8fr";
+  return React.createElement("div",null,
+    React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:10,marginBottom:24}},
+      React.createElement(StatCard,{label:"Запусків",value:launches.length,color:C.accent,big:true}),
+      React.createElement(StatCard,{label:"Загальна сума продажів",value:`₴${fmtN(sumTotal)}`,color:C.accentMid,big:true}),
+      React.createElement(StatCard,{label:"Загальний ROAS",value:overallRoas==="—"?"—":`×${overallRoas}`,color:parseFloat(overallRoas)>=1?C.green:C.red,big:true}),
+      React.createElement(StatCard,{label:"Всього продаж",value:sumSales,color:C.accent}),
+      React.createElement(StatCard,{label:"Продаж допів",value:`₴${fmtN(sumUpsell)}`,color:C.blue,bg:C.blueLight}),
+      React.createElement(StatCard,{label:"Фактичний дохід",value:`₴${fmtN(sumFactual)}`,color:C.blue,bg:C.blueLight}),
+      React.createElement(StatCard,{label:"Чистий дохід",value:`₴${fmtN(sumNet)}`,color:sumNet>=0?C.green:C.red,bg:sumNet>=0?C.greenLight:C.redLight})
+    ),
+    React.createElement("div",{style:{background:C.bg,border:`1px solid ${C.border}`,borderRadius:12,overflow:"hidden"}},
+      React.createElement("div",{style:{display:"grid",gridTemplateColumns:cols,background:C.surface,borderBottom:`1px solid ${C.border}`}},
+        ["Практикум","Дата","Продаж","Заг. сума","Факт. дохід","Чистий дохід","ROAS"].map((h,i)=>React.createElement("div",{key:i,style:{padding:"12px 14px",fontSize:11,letterSpacing:"0.07em",textTransform:"uppercase",color:C.textSub,fontWeight:700}},h))
+      ),
+      all.map((l,i)=>React.createElement("div",{key:l.id,style:{display:"grid",gridTemplateColumns:cols,borderBottom:`1px solid ${C.borderLight}`,background:i%2===0?C.bg:C.surface}},
+        React.createElement("div",{style:{padding:"11px 14px",fontSize:13,color:C.text,fontWeight:700}},l.name),
+        React.createElement("div",{style:{padding:"11px 14px",fontSize:12,color:C.textSub}},l.date||"—"),
+        React.createElement("div",{style:{padding:"11px 14px",fontSize:13,color:C.accent,fontFamily:"'Space Mono',monospace",fontWeight:700}},l.main),
+        React.createElement("div",{style:{padding:"11px 14px",fontSize:13,color:C.accentMid,fontFamily:"'Space Mono',monospace",fontWeight:700}},"₴"+fmtN(l.totalWithUpsell)),
+        React.createElement("div",{style:{padding:"11px 14px",fontSize:13,color:C.blue,fontFamily:"'Space Mono',monospace",fontWeight:700}},"₴"+fmtN(l.factualIncome)),
+        React.createElement("div",{style:{padding:"11px 14px",fontSize:13,color:l.netIncome>=0?C.green:C.red,fontFamily:"'Space Mono',monospace",fontWeight:700}},"₴"+fmtN(l.netIncome)),
+        React.createElement("div",{style:{padding:"11px 14px",fontSize:13,color:parseFloat(l.roas)>=1?C.green:l.roas==="—"?C.textMuted:C.red,fontFamily:"'Space Mono',monospace",fontWeight:700}},l.roas==="—"?"—":`×${l.roas}`)
+      ))
+    )
+  );
+}
+
+function App(){
+  const [launches,setLaunches]=useState(()=>{try{const s=localStorage.getItem(STORAGE_KEY);return s?JSON.parse(s):[defaultLaunch("Практикум #1")];}catch{return[defaultLaunch("Практикум #1")];}});
+  const [activeTab,setActiveTab]=useState("launch_0");
+  const [editingName,setEditingName]=useState(null);
+  useEffect(()=>{try{localStorage.setItem(STORAGE_KEY,JSON.stringify(launches));}catch{}},[launches]);
+  const updateLaunch=(id,data)=>setLaunches(ls=>ls.map(l=>l.id===id?data:l));
+  const addLaunch=()=>{const nl=defaultLaunch(`Практикум #${launches.length+1}`);setLaunches(ls=>[...ls,nl]);setActiveTab(`launch_${launches.length}`);};
+  const deleteLaunch=(id)=>{const idx=launches.findIndex(l=>l.id===id);setLaunches(ls=>ls.filter(l=>l.id!==id));setActiveTab(`launch_${Math.max(0,idx-1)}`);};
+  const idx=activeTab.startsWith("launch_")?parseInt(activeTab.split("_")[1]):-1;
+  const activeLaunch=idx>=0?launches[idx]:null;
+  const activeCalc=activeLaunch?calc(activeLaunch):null;
+  const TAB_BASE={padding:"7px 15px",borderRadius:8,fontSize:13,cursor:"pointer",border:"1px solid transparent",background:"transparent",color:C.textSub,fontFamily:"inherit",fontWeight:500,transition:"all 0.15s",whiteSpace:"nowrap"};
+  const TAB_ACTIVE={...TAB_BASE,background:C.accentLight,border:"1px solid #c4b5fd",color:C.accent,fontWeight:700};
+  const INP_STYLE={...INPUT_STYLE,fontSize:20,fontWeight:800,width:"auto",minWidth:220};
+
+  return React.createElement("div",{style:{minHeight:"100vh",background:C.bg,color:C.text,fontFamily:"'DM Sans',sans-serif"}},
+    // Header
+    React.createElement("div",{style:{borderBottom:`1px solid ${C.border}`,padding:"18px 32px",display:"flex",alignItems:"center",justifyContent:"space-between",background:C.bg}},
+      React.createElement("div",null,
+        React.createElement("div",{style:{fontSize:19,fontWeight:800,letterSpacing:"-0.02em",color:C.accent}},"Практикум Analytics"),
+        React.createElement("div",{style:{fontSize:12,color:C.textMuted,marginTop:2}},"аналитика запусков · конверсии · ROAS")
+      ),
+      React.createElement("button",{onClick:addLaunch,style:{background:C.accent,border:"none",borderRadius:10,color:"#fff",padding:"9px 18px",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}},"+ Новый практикум")
+    ),
+    // Tabs
+    React.createElement("div",{style:{padding:"10px 32px",borderBottom:`1px solid ${C.border}`,display:"flex",gap:4,overflowX:"auto",alignItems:"center",background:C.surface}},
+      launches.map((l,i)=>React.createElement("button",{key:l.id,style:activeTab===`launch_${i}`?TAB_ACTIVE:TAB_BASE,onClick:()=>setActiveTab(`launch_${i}`)},l.name)),
+      React.createElement("div",{style:{width:1,height:18,background:C.border,margin:"0 6px",flexShrink:0}}),
+      React.createElement("button",{style:activeTab==="compare"?TAB_ACTIVE:TAB_BASE,onClick:()=>setActiveTab("compare")},"⇄ Сравнение"),
+      React.createElement("button",{style:activeTab==="overall"?TAB_ACTIVE:TAB_BASE,onClick:()=>setActiveTab("overall")},"∑ Все запуски")
+    ),
+    // Content
+    React.createElement("div",{style:{padding:"28px 32px",maxWidth:1140}},
+      activeTab==="compare"&&React.createElement(CompareView,{launches}),
+      activeTab==="overall"&&React.createElement(OverallView,{launches}),
+      activeLaunch&&React.createElement("div",null,
+        React.createElement("div",{style:{display:"flex",alignItems:"center",gap:12,marginBottom:22}},
+          editingName===activeLaunch.id
+            ?React.createElement("input",{autoFocus:true,value:activeLaunch.name,onChange:e=>updateLaunch(activeLaunch.id,{...activeLaunch,name:e.target.value}),onBlur:()=>setEditingName(null),onKeyDown:e=>e.key==="Enter"&&setEditingName(null),style:INP_STYLE})
+            :React.createElement("h2",{onClick:()=>setEditingName(activeLaunch.id),style:{fontSize:20,fontWeight:800,cursor:"pointer",margin:0,letterSpacing:"-0.02em",color:C.text},title:"Нажми чтобы переименовать"},
+              activeLaunch.name," ",
+              activeLaunch.date&&React.createElement("span",{style:{fontSize:13,color:C.textMuted,fontWeight:500}},activeLaunch.date),
+              " ",React.createElement("span",{style:{fontSize:13,color:C.textMuted,fontWeight:400}},"✏️")
+            ),
+          launches.length>1&&React.createElement("button",{onClick:()=>deleteLaunch(activeLaunch.id),style:{marginLeft:"auto",background:C.redLight,border:`1px solid #fca5a5`,borderRadius:8,color:C.red,padding:"6px 14px",fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"inherit"}},"Удалить")
+        ),
+        React.createElement("div",{style:{display:"grid",gridTemplateColumns:"340px 1fr",gap:22,alignItems:"start"}},
+          React.createElement("div",{style:{background:C.surface,border:`1px solid ${C.border}`,borderRadius:14,padding:22}},
+            React.createElement("div",{style:{fontSize:11,letterSpacing:"0.07em",textTransform:"uppercase",color:C.textSub,marginBottom:16,fontWeight:700}},"Данные запуска"),
+            React.createElement(LaunchForm,{launch:activeLaunch,onChange:d=>updateLaunch(activeLaunch.id,d)})
+          ),
+          React.createElement(LaunchStats,{c:activeCalc})
+        )
+      )
+    )
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(App));
+</script>
+</body>
+</html>
